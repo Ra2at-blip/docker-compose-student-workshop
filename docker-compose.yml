@@ -1,0 +1,76 @@
+
+services:
+  database:
+    image: mysql:8.0
+    container_name: chatbot-database
+    restart: unless-stopped
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-chatbot_db}
+      MYSQL_USER: ${MYSQL_USER:-chatbot_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+    networks:
+      - chatbot-network
+
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  backend:
+    build: ./backend
+    container_name: chatbot-backend
+    restart: unless-stopped
+
+    environment:
+      DB_HOST: database
+      DB_USER: ${MYSQL_USER:-chatbot_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      DB_NAME: ${MYSQL_DATABASE:-chatbot_db}
+
+    depends_on:
+      database:
+        condition: service_healthy
+
+    networks:
+      - chatbot-network
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build: ./frontend
+    container_name: chatbot-frontend
+    restart: unless-stopped
+
+    ports:
+      - "8080:80"
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    networks:
+      - chatbot-network
+
+volumes:
+  mysql_data:
+
+networks:
+  chatbot-network:
+    driver: bridge
